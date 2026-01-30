@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Dash & Slice - Mobile</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #1a1a1a; font-family: sans-serif; touch-action: none; }
+        canvas { display: block; background: #222; }
+        #ui { position: absolute; top: 20px; left: 20px; color: white; font-size: 24px; pointer-events: none; }
+        #instruzioni { position: absolute; bottom: 20px; width: 100%; text-align: center; color: rgba(255,255,255,0.5); font-size: 14px; }
+    </style>
+</head>
+<body>
+    <div id="ui">Punti: <span id="score">0</span></div>
+    <div id="instruzioni">SINISTRA: Swipe per Dash | DESTRA: Tap per Colpire</div>
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+
+// Configurazione gioco
+let score = 0;
+let width, height;
+let player = { x: 0, y: 0, size: 30, color: '#00ffcc', dashing: false, dashTimer: 0, side: 1 };
+let enemies = [];
+let particles = [];
+let lastEnemyTime = 0;
+
+// Gestione Input
+let touchStartX = 0;
+canvas.addEventListener('touchstart', (e) => {
+    const touch = e.touches[0];
+    if (touch.clientX < window.innerWidth / 2) {
+        touchStartX = touch.clientX; // Inizio swipe per dash
+    } else {
+        attack(); // Tap parte destra
+    }
+});
+
+canvas.addEventListener('touchend', (e) => {
+    const touch = e.changedTouches[0];
+    if (touch.clientX < window.innerWidth / 2) {
+        let diff = touch.clientX - touchStartX;
+        if (Math.abs(diff) > 30) dash(diff > 0 ? 1 : -1);
+    }
+});
+
+// Supporto Mouse per test su PC
+window.addEventListener('mousedown', (e) => {
+    if (e.clientX < window.innerWidth / 2) dash(e.clientX > player.x ? 1 : -1);
+    else attack();
+});
+
+function resize() {
+    width = canvas.width = window.innerWidth;
+    height = canvas.height = window.innerHeight;
+    player.x = width / 2;
+    player.y = height / 2;
+}
+
+function dash(dir) {
+    if (player.dashing) return;
+    player.dashing = true;
+    player.dashTimer = 15;
+    player.side = dir;
+    createParticles(player.x, player.y, player.color);
+}
+
+function attack() {
+    // Area di attacco davanti al giocatore
+    const attackRange = 80;
+    const hitBox = {
+        x: player.side === 1 ? player.x : player.x - attackRange,
+        y: player.y - 40,
+        w: attackRange,
+        h: 80
+    };
+
+    // Effetto visivo taglio
+    createSliceEffect(hitBox);
+
+    enemies = enemies.filter(en => {
+        const hit = (en.x > hitBox.x && en.x < hitBox.x + hitBox.w && en.y > hitBox.y && en.y < hitBox.y + hitBox.h);
+        if (hit) {
+            score += 10;
+            scoreEl.innerText = score;
+            createParticles(en.x, en.y, '#ff4444');
+        }
+        return !hit;
+    });
+}
+
+function createParticles(x, y, color) {
+    for(let i=0; i<10; i++) {
+        particles.push({x, y, vx: (Math.random()-0.5)*10, vy: (Math.random()-0.5)*10, life: 20, color});
+    }
+}
+
+function createSliceEffect(box) {
+    ctx.strokeStyle = "white";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(box.x, box.y + box.h);
+    ctx.lineTo(box.x + box.w, box.y);
+    ctx.stroke();
+}
+
+function spawnEnemy() {
+    const side = Math.random() > 0.5 ? 1 : -1;
+    enemies.push({
+        x: side === 1 ? -50 : width + 50,
+        y: height / 2 + (Math.random()-0.5)*100,
+        speed: 2 + Math.random() * 3,
+        side: side
+    });
+}
+
+function update() {
+    // Movimento Dash
+    if (player.dashing) {
+        player.x += player.side * 20;
+        player.dashTimer--;
+        if (player.dashTimer <= 0) player.dashing = false;
+    }
+
+    // Limiti schermo
+    if (player.x < 0) player.x = 0;
+    if (player.x > width) player.x = width;
+
+    // Nemici
+    if (Date.now() - lastEnemyTime > 1000) {
+        spawnEnemy();
+        lastEnemyTime = Date.now();
+    }
+
+    enemies.forEach(en => {
+        en.x += (player.x > en.x ? 1 : -1) * en.speed;
+        // Game Over semplice
+        if (Math.abs(en.x - player.x) < 20 && Math.abs(en.y - player.y) < 20 && !player.dashing) {
+            score = 0;
+            scoreEl.innerText = score;
+            enemies = [];
+        }
+    });
+
+    particles.forEach(p => { p.x += p.vx; p.y += p.vy; p.life--; });
+    particles = particles.filter(p => p.life > 0);
+}
+
+function draw() {
+    ctx.clearRect(0, 0, width, height);
+
+    // Disegna Giocatore
+    ctx.fillStyle = player.color;
+    ctx.shadowBlur = player.dashing ? 20 : 0;
+    ctx.shadowColor = player.color;
+    ctx.fillRect(player.x - 15, player.y - 15, 30, 30);
+    ctx.shadowBlur = 0;
+
+    // Disegna Nemici
+    ctx.fillStyle = '#ff4444';
+    enemies.forEach(en => {
+        ctx.beginPath();
+        ctx.arc(en.x, en.y, 15, 0, Math.PI * 2);
+        ctx.fill();
+    });
+
+    // Disegna Particelle
+    particles.forEach(p => {
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, 4, 4);
+    });
+}
+
+function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+}
+
+window.addEventListener('resize', resize);
+resize();
+loop();
+</script>
+</body>
+</html>
